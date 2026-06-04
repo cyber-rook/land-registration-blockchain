@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TerraChain | Web3 Land Registry</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="app-shell">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-icon">🌍</div>
+                <h1>TerraChain</h1>
+            </div>
+            
+            <nav class="nav-menu">
+                <button onclick="showSection('register')" class="nav-item active" id="btn-register">➕ Register Asset</button>
+                <button onclick="showSection('search')" class="nav-item" id="btn-search">🔍 Verify Records</button>
+                <button onclick="showSection('gallery')" class="nav-item" id="btn-gallery">📂 All Records</button>
+            </nav>
+
+            <div class="wallet-status">
+                <div class="status-indicator">
+                    <div class="pulse-dot"></div>
+                    <span id="accountDisplay">Disconnected</span>
+                </div>
+                <button id="connectBtn" class="connect-btn" onclick="connectWallet()">Link Wallet</button>
+            </div>
+        </aside>
+
+        <main class="viewport">
+            <div class="globe-wrapper">
+                <div class="sphere">
+                    <div class="map"></div>
+                </div>
+            </div>
+
+            <header class="top-bar">
+                <h2 id="sectionTitle">Land Registration</h2>
+                <div class="badge">Network: Hardhat Local</div>
+            </header>
+
+            <div class="container">
+                <section id="registerSection" class="glass-card">
+                    <div class="card-header">
+                        <h3>Secure Asset Entry</h3>
+                        <p>Immutable blockchain-based land logging</p>
+                    </div>
+                    <div class="input-stack">
+                        <div class="field">
+                            <label>Survey Number</label>
+                            <input type="number" id="landId" placeholder="e.g. 4052">
+                        </div>
+                        <div class="field">
+                            <label>Owner Name</label>
+                            <input type="text" id="ownerName" placeholder="Enter Full Name">
+                        </div>
+                        <div class="field">
+                            <label>Aadhar Number</label>
+                            <input type="text" id="aadharNum" placeholder="12-Digit UID">
+                        </div>
+                        <div class="field">
+                            <label>Geographic Location</label>
+                            <input type="text" id="location" placeholder="Street, City, Coordinates">
+                        </div>
+                        <button class="action-btn" onclick="registerLand()">Confirm Transaction</button>
+                    </div>
+                </section>
+
+                <section id="searchSection" class="glass-card hidden">
+                    <div class="card-header">
+                        <h3>Ownership Verification</h3>
+                        <p>Query the decentralized ledger</p>
+                    </div>
+                    <div class="search-box">
+                        <input type="number" id="searchId" placeholder="Input Survey Number...">
+                        <button class="action-btn" onclick="fetchLand()">Query Record</button>
+                    </div>
+                    <div id="resultArea" class="result-display">
+                        <div class="empty-state">Enter a Survey Number to view legal data.</div>
+                    </div>
+                </section>
+
+                <section id="gallerySection" class="glass-card hidden" style="max-width: 850px;">
+                    <div class="card-header">
+                        <h3>Registry Dashboard</h3>
+                        <p>Real-time view of all registered lands</p>
+                    </div>
+                    <div id="cardGrid" class="card-grid"></div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/5.7.2/ethers.umd.min.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
