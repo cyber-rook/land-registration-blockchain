@@ -6,6 +6,7 @@
     <title>TerraChain | Web3 Land Registry</title>
     <link rel="stylesheet" href="style.css">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
 </head>
 <body>
     <div class="app-shell">
@@ -61,11 +62,33 @@
                             <label>Aadhar Number</label>
                             <input type="text" id="aadharNum" placeholder="12-Digit UID">
                         </div>
+                        
                         <div class="field">
-                            <label>Geographic Location</label>
-                            <input type="text" id="location" placeholder="Street, City, Coordinates">
+                            <label>Land Category</label>
+                            <select id="landCategory">
+                                <option value="0">Agricultural</option>
+                                <option value="1">Residential</option>
+                                <option value="2">Commercial</option>
+                                <option value="3">Government</option>
+                            </select>
                         </div>
-                        <button class="action-btn" onclick="registerLand()">Confirm Transaction</button>
+                        
+                        <div class="field">
+                            <label>Delineate Boundaries (Click map corners to draw layout)</label>
+                            <div class="search-row" style="display: flex; gap: 8px; margin-bottom: 10px;">
+                                <input type="text" id="mapSearchInput" placeholder="Enter street, city, or area (e.g., Gandhipuram, Coimbatore)..." style="flex: 1; margin-bottom: 0;">
+                                <button type="button" class="action-btn" style="background: #10b981; width: auto; padding: 0 16px;" onclick="searchMapLocation()">Go</button>
+                            </div>
+
+                            <div id="registerMap" style="height: 260px; width: 100%; border-radius: 8px; border: 1px solid #30363d; margin-bottom: 10px; background: #0d1117;"></div>
+                            <button type="button" class="action-btn" style="background:#3b82f6; margin-bottom:12px; font-size:11px; padding:6px 12px;" onclick="clearRegistrationDrawings()">Reset Points</button>
+                        </div>
+
+                        <div class="field">
+                            <label>Geographic Location / Boundary Coordinates</label>
+                            <input type="text" id="location" placeholder="Coordinates will generate here automatically when you tap the map...">
+                        </div>
+                        <button class="action-btn" id="confirmTxBtn" onclick="registerLand()">Confirm Transaction</button>
                     </div>
                 </section>
 
@@ -74,11 +97,27 @@
                         <h3>Ownership Verification</h3>
                         <p>Query the decentralized ledger</p>
                     </div>
-                    <div class="search-box">
-                        <input type="number" id="searchId" placeholder="Input Survey Number...">
-                        <button class="action-btn" onclick="fetchLand()">Query Record</button>
+                    
+                    <div class="search-box" style="display: flex; gap: 10px;">
+                        <input type="number" id="searchSurveyId" placeholder="Input Survey Number..." style="flex: 1;">
+                        
+                        <select id="filterCategory" style="width: 160px;">
+                            <option value="ALL">All Categories</option>
+                            <option value="0">Agricultural</option>
+                            <option value="1">Residential</option>
+                            <option value="2">Commercial</option>
+                            <option value="3">Government</option>
+                        </select>
+
+                        <button class="action-btn" style="width: auto; padding: 0 20px;" onclick="fetchLand()">Query Record</button>
                     </div>
-                    <div id="resultArea" class="result-display">
+                    
+                    <div id="mapViewportContainer" class="hidden" style="margin-top: 20px;">
+                        <h4 style="color: #a855f7; margin-bottom: 10px; font-size: 0.9rem;">Satellite Area Plot</h4>
+                        <div id="verifyMap" style="height: 320px; width: 100%; border-radius: 8px; border: 1px solid #30363d; background: #0d1117;"></div>
+                    </div>
+
+                    <div id="verifyResult" class="result-display">
                         <div class="empty-state">Enter a Survey Number to view legal data.</div>
                     </div>
                 </section>
@@ -88,13 +127,14 @@
                         <h3>Registry Dashboard</h3>
                         <p>Real-time view of all registered lands</p>
                     </div>
-                    <div id="cardGrid" class="card-grid"></div>
+                    <div id="allRecordsList" class="card-grid"></div>
                 </section>
             </div>
         </main>
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/5.7.2/ethers.umd.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
     <script src="app.js"></script>
 </body>
 </html>
