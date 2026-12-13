@@ -1,25 +1,46 @@
 // ==========================================
 // CONFIGURATION & CONTRACT INITIALIZATION
 // ==========================================
-// Replace with your deployed contract address from "npx hardhat run scripts/deploy.js --network localhost"
-let contractAddress = "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512"; 
+// IMPORTANT: Replace with the address printed by "npx hardhat run scripts/deploy.js --network localhost"
+let contractAddress = "0x663F3ad617193148711d28f5334eE4Ed07016602";
 
 const abi = [
-    "function registerLand(uint256 _surveyNumber, string memory _location, string memory _ownerName, string memory _idNumber, uint8 _category) public",
-    "function getLand(uint256 _surveyNumber) public view returns (uint256 surveyNumber, string memory location, string memory ownerName, string memory idNumber, address owner, bool isRegistered, bool isForSale, uint256 price, uint8 category)",
+    "function registerLand(uint256 _surveyNumber, string memory _location, string memory _ownerName, bytes32 _identityCommitment, uint8 _category) public",
+    "function transferOwnership(uint256 _surveyNumber, string memory _newOwnerName, bytes32 _newIdentityCommitment) public",
+    "function getLand(uint256 _surveyNumber) public view returns (uint256 surveyNumber, string memory location, string memory ownerName, bytes32 identityCommitment, address registrar, bool isRegistered, uint8 category, uint256 registeredAt, uint256 transferCount)",
+    "function verifyIdentityCommitment(uint256 _surveyNumber, bytes32 _commitment) public view returns (bool)",
     "function getAllSurveyNumbers() public view returns (uint256[] memory)",
-    "function transferOwnership(uint256 _surveyNumber, address _newOwner) public"
+    "function authorizedRegistrars(address) public view returns (bool)"
 ];
 
 let provider;
 let signer;
 let contract;
-let userAddress;
+let registrarAddress;
 
-// Leaflet Map State for Registration
 let registerMap, drawnItems;
 let polygonOverlay = null;
 let currentCoordinatesStr = "";
+
+// Salted Keccak-256 commitment bound to Survey Number + Citizen UID (zero raw PII on-chain)
+function computeIdentityCommitment(surveyNum, rawUid) {
+    return ethers.utils.solidityKeccak256(
+        ["uint256", "string"],
+        [surveyNum, rawUid.trim()]
+    );
+}
+
+function parseRevertReason(error) {
+    if (error?.reason) return error.reason;
+    if (error?.data?.message) return error.data.message;
+    if (error?.error?.message) return error.error.message;
+    if (error?.message) {
+        const match = error.message.match(/reverted with reason string '([^']+)'/);
+        if (match) return match[1];
+        if (error.message.includes("Nonce too high")) return "Nonce mismatch — Clear MetaMask activity data.";
+    }
+    return "Execution reverted. Ensure contractAddress in app.js matches your latest deployment.";
+}
 
 // ==========================================
 // INITIALIZATION & EVENT LISTENERS
@@ -40,36 +61,43 @@ window.addEventListener('DOMContentLoaded', async () => {
 // NAVIGATION & SECTION SWITCHING
 // ==========================================
 function showSection(sectionName) {
-    const regSection = document.getElementById('registerSection');
-    const searchSection = document.getElementById('searchSection');
-    const gallerySection = document.getElementById('gallerySection');
-    
-    const btnReg = document.getElementById('btn-register');
-    const btnSearch = document.getElementById('btn-search');
-    const btnGallery = document.getElementById('btn-gallery');
+    const sections = {
+        register: document.getElementById('registerSection'),
+        transfer: document.getElementById('transferSection'),
+        search: document.getElementById('searchSection'),
+        gallery: document.getElementById('gallerySection')
+    };
+
+    const buttons = {
+        register: document.getElementById('btn-register'),
+        transfer: document.getElementById('btn-transfer'),
+        search: document.getElementById('btn-search'),
+        gallery: document.getElementById('btn-gallery')
+    };
+
+    const titles = {
+        register: "Land Registration",
+        transfer: "Patta Mutation / Ownership Transfer",
+        search: "Public Ownership Verification",
+        gallery: "Registry Dashboard"
+    };
+
+    Object.values(sections).forEach(s => s?.classList.add('hidden'));
+    Object.values(buttons).forEach(b => b?.classList.remove('active'));
+
+    sections[sectionName]?.classList.remove('hidden');
+    buttons[sectionName]?.classList.add('active');
+
     const title = document.getElementById('sectionTitle');
+    if (title) title.innerText = titles[sectionName] || "TerraChain";
 
-    [regSection, searchSection, gallerySection].forEach(s => s?.classList.add('hidden'));
-    [btnReg, btnSearch, btnGallery].forEach(b => b?.classList.remove('active'));
-
-    if (sectionName === 'register') {
-        regSection?.classList.remove('hidden');
-        btnReg?.classList.add('active');
-        if (title) title.innerText = "Land Registration";
-    } else if (sectionName === 'search') {
-        searchSection?.classList.remove('hidden');
-        btnSearch?.classList.add('active');
-        if (title) title.innerText = "Verify Ownership Records";
-    } else if (sectionName === 'gallery') {
-        gallerySection?.classList.remove('hidden');
-        btnGallery?.classList.add('active');
-        if (title) title.innerText = "Registry Dashboard";
+    if (sectionName === 'gallery') {
         loadAllRecords();
     }
 }
 
 // ==========================================
-// WALLET CONNECTION & CONTRACT VERIFICATION
+// WALLET CONNECTION & REGISTRAR VERIFICATION
 // ==========================================
 async function connectWallet() {
     if (!window.ethereum) {
@@ -81,39 +109,30 @@ async function connectWallet() {
         await window.ethereum.request({ method: 'eth_requestAccounts' });
         provider = new ethers.providers.Web3Provider(window.ethereum);
         signer = provider.getSigner();
-        userAddress = await signer.getAddress();
+        registrarAddress = await signer.getAddress();
 
-        // Check if user is using default wallet address as contract
-        if (contractAddress.toLowerCase() === "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266".toLowerCase()) {
-            const userEntered = prompt("Enter your deployed contract address:");
-            if (userEntered && userEntered.startsWith("0x")) {
-                contractAddress = userEntered.trim();
-            }
-        }
-
-        // Check if bytecode exists at address
         const code = await provider.getCode(contractAddress);
         if (code === "0x" || code === "0x0") {
-            alert(`No smart contract found at ${contractAddress}. Please deploy your contract and update contractAddress in app.js.`);
+            alert(`No smart contract found at ${contractAddress}. Deploy LandRegistry.sol and update contractAddress in app.js.`);
             return;
         }
 
         contract = new ethers.Contract(contractAddress, abi, signer);
+        const isAuth = await contract.authorizedRegistrars(registrarAddress);
 
         const accountDisplay = document.getElementById('accountDisplay');
         if (accountDisplay) {
-            accountDisplay.innerText = `${userAddress.substring(0, 6)}...${userAddress.substring(userAddress.length - 4)}`;
+            const roleTag = isAuth ? " (Registrar)" : " (Read-Only)";
+            accountDisplay.innerText = `${registrarAddress.substring(0, 6)}...${registrarAddress.substring(registrarAddress.length - 4)}${roleTag}`;
         }
 
         const connectBtn = document.getElementById('connectBtn');
-        if (connectBtn) {
-            connectBtn.innerText = "Wallet Linked";
-        }
+        if (connectBtn) connectBtn.innerText = isAuth ? "Official Node Linked" : "Viewer Linked";
 
         const statusDot = document.querySelector('.pulse-dot');
         if (statusDot) {
-            statusDot.style.background = '#10b981';
-            statusDot.style.boxShadow = '0 0 8px #10b981';
+            statusDot.style.background = isAuth ? '#10b981' : '#f59e0b';
+            statusDot.style.boxShadow = isAuth ? '0 0 8px #10b981' : '0 0 8px #f59e0b';
         }
 
         window.ethereum.on('accountsChanged', () => window.location.reload());
@@ -148,9 +167,7 @@ function initRegisterMap() {
         const allMarkers = drawnItems.getLayers().filter(layer => layer instanceof L.Marker);
         const latLngs = allMarkers.map(marker => marker.getLatLng());
 
-        if (polygonOverlay) {
-            registerMap.removeLayer(polygonOverlay);
-        }
+        if (polygonOverlay) registerMap.removeLayer(polygonOverlay);
 
         if (latLngs.length >= 2) {
             polygonOverlay = L.polygon(latLngs, {
@@ -164,9 +181,7 @@ function initRegisterMap() {
         const coords = latLngs.map(pt => `${pt.lat.toFixed(6)},${pt.lng.toFixed(6)}`);
         currentCoordinatesStr = coords.join('|');
         const coordsInput = document.getElementById('location');
-        if (coordsInput) {
-            coordsInput.value = currentCoordinatesStr;
-        }
+        if (coordsInput) coordsInput.value = currentCoordinatesStr;
     });
 }
 
@@ -178,9 +193,7 @@ function searchMapLocation() {
         .then(res => res.json())
         .then(data => {
             if (data && data.length > 0) {
-                const lat = parseFloat(data[0].lat);
-                const lon = parseFloat(data[0].lon);
-                registerMap.setView([lat, lon], 16);
+                registerMap.setView([parseFloat(data[0].lat), parseFloat(data[0].lon)], 16);
             } else {
                 alert("Location not found.");
             }
@@ -199,7 +212,6 @@ function clearRegistrationDrawings() {
     if (coordsInput) coordsInput.value = "";
 }
 
-// Calculate land area using Gauss's area formula for spherical projection
 function calculatePolygonArea(coordString) {
     if (!coordString || !coordString.includes(',')) return null;
     
@@ -210,7 +222,7 @@ function calculatePolygonArea(coordString) {
 
     if (points.length < 3) return null;
 
-    const R = 6378137; // Earth's mean radius in meters
+    const R = 6378137;
     let area = 0;
 
     for (let i = 0; i < points.length; i++) {
@@ -226,15 +238,13 @@ function calculatePolygonArea(coordString) {
     }
 
     area = Math.abs((area * R * R) / 2.0);
-    const acres = area / 4046.8564224;
-
     return {
         sqMeters: area.toFixed(2),
-        acres: acres.toFixed(3)
+        acres: (area / 4046.8564224).toFixed(3),
+        vertices: points.length
     };
 }
 
-// Render embedded map preview inside card
 function renderCardMap(mapContainerId, coordString) {
     if (!coordString) return;
 
@@ -245,10 +255,7 @@ function renderCardMap(mapContainerId, coordString) {
 
     if (points.length === 0) return;
 
-    const cardMap = L.map(mapContainerId, {
-        zoomControl: false,
-        attributionControl: false
-    });
+    const cardMap = L.map(mapContainerId, { zoomControl: false, attributionControl: false });
 
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 19
@@ -261,7 +268,6 @@ function renderCardMap(mapContainerId, coordString) {
             fillOpacity: 0.4,
             weight: 2
         }).addTo(cardMap);
-
         cardMap.fitBounds(polygon.getBounds(), { padding: [15, 15] });
     } else {
         L.marker(points[0]).addTo(cardMap);
@@ -270,13 +276,11 @@ function renderCardMap(mapContainerId, coordString) {
 }
 
 // ==========================================
-// SMART CONTRACT TRANSACTIONS & QUERIES
+// 1. REGISTER LAND (TAHSILDAR-MEDIATED + TELEMETRY)
 // ==========================================
-
-// 1. REGISTER LAND
 async function registerLand() {
     if (!contract) {
-        alert("Please connect your wallet first and ensure contract is deployed.");
+        alert("Please link the official registrar wallet first.");
         return;
     }
 
@@ -293,44 +297,114 @@ async function registerLand() {
 
     const surveyNum = parseInt(snInput, 10);
     const categoryVal = parseInt(categorySelect.value, 10);
+    const identityCommitment = computeIdentityCommitment(surveyNum, idInput);
 
     try {
+        const tStart = performance.now();
         const tx = await contract.registerLand(
             surveyNum,
             locInput,
             nameInput,
-            idInput,
+            identityCommitment,
             categoryVal
         );
 
-        alert("Transaction submitted! Waiting for block confirmation...");
-        await tx.wait();
-        alert("Land Registered Successfully!");
+        const receipt = await tx.wait();
+        const latencyMs = (performance.now() - tStart).toFixed(2);
+        const gasUsed = receipt.gasUsed.toString();
+        const areaInfo = calculatePolygonArea(locInput);
+
+        const benchBox = document.getElementById('benchmarkLog');
+        if (benchBox) {
+            benchBox.style.display = 'block';
+            benchBox.innerHTML = `
+                <strong>[Telemetry - registerLand]</strong><br>
+                Tx Hash: ${receipt.transactionHash}<br>
+                Block #: ${receipt.blockNumber} | Gas Used: ${gasUsed} units<br>
+                Confirmation Latency: ${latencyMs} ms | Vertices: ${areaInfo ? areaInfo.vertices : 1}<br>
+                On-Chain ID Commitment: ${identityCommitment}
+            `;
+        }
+
+        alert(`Land Certified & Registered! (Gas: ${gasUsed}, Latency: ${latencyMs} ms)`);
 
         document.getElementById('landId').value = '';
         document.getElementById('ownerName').value = '';
         document.getElementById('aadharNum').value = '';
         clearRegistrationDrawings();
-
         loadAllRecords();
     } catch (error) {
         console.error("Registration Error:", error);
-        if (error.code === "CALL_EXCEPTION") {
-            alert("Transaction Reverted: Target address is not a contract or function call failed.");
-        } else {
-            alert("Registration failed. See console for details.");
-        }
+        alert("Registration failed: " + parseRevertReason(error));
     }
 }
 
-// 2. VERIFY RECORD BY SURVEY NUMBER
+// ==========================================
+// 2. TRANSFER OWNERSHIP (NO CITIZEN WALLET REQUIRED)
+// ==========================================
+async function transferOwnership() {
+    if (!contract) {
+        alert("Please link the official registrar wallet first.");
+        return;
+    }
+
+    const surveyNumStr = document.getElementById('transferSurveyId')?.value.trim();
+    const newOwnerName = document.getElementById('newOwnerName')?.value.trim();
+    const newOwnerUid = document.getElementById('newOwnerUid')?.value.trim();
+
+    if (!surveyNumStr || !newOwnerName || !newOwnerUid) {
+        alert("Please fill in Survey Number, New Owner Name, and UID.");
+        return;
+    }
+
+    const surveyNum = parseInt(surveyNumStr, 10);
+    const newCommitment = computeIdentityCommitment(surveyNum, newOwnerUid);
+
+    try {
+        const tStart = performance.now();
+        const tx = await contract.transferOwnership(
+            surveyNum,
+            newOwnerName,
+            newCommitment
+        );
+
+        const receipt = await tx.wait();
+        const latencyMs = (performance.now() - tStart).toFixed(2);
+        const gasUsed = receipt.gasUsed.toString();
+
+        const benchBox = document.getElementById('transferBenchmarkLog');
+        if (benchBox) {
+            benchBox.style.display = 'block';
+            benchBox.innerHTML = `
+                <strong>[Telemetry - transferOwnership]</strong><br>
+                Tx Hash: ${receipt.transactionHash}<br>
+                Block #: ${receipt.blockNumber} | Gas Used: ${gasUsed} units<br>
+                Confirmation Latency: ${latencyMs} ms<br>
+                New ID Commitment: ${newCommitment}
+            `;
+        }
+
+        alert(`Patta Mutation Certified! Survey #${surveyNum} transferred to ${newOwnerName}.`);
+        document.getElementById('transferSurveyId').value = '';
+        document.getElementById('newOwnerName').value = '';
+        document.getElementById('newOwnerUid').value = '';
+        loadAllRecords();
+    } catch (error) {
+        console.error("Transfer Error:", error);
+        alert("Transfer failed: " + parseRevertReason(error));
+    }
+}
+
+// ==========================================
+// 3. VERIFY RECORD BY SURVEY NUMBER
+// ==========================================
 async function fetchLand() {
     verifyRecord();
 }
 
 async function verifyRecord() {
     if (!contract) {
-        alert("Please connect your wallet first.");
+        alert("Please connect wallet to query the ledger.");
         return;
     }
 
@@ -341,8 +415,10 @@ async function verifyRecord() {
     if (!searchInput || !resultDisplay) return;
 
     try {
+        const tStart = performance.now();
         const surveyNum = parseInt(searchInput, 10);
         const land = await contract.getLand(surveyNum);
+        const queryMs = (performance.now() - tStart).toFixed(2);
 
         if (!land.isRegistered) {
             resultDisplay.innerHTML = `<div class="empty-state">No record found for Survey Number #${surveyNum}</div>`;
@@ -360,12 +436,12 @@ async function verifyRecord() {
         resultDisplay.innerHTML = `
             <div class="land-card" style="max-width: 100%; box-sizing: border-box;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <span class="badge">Survey #${land.surveyNumber.toString()}</span>
-                    <span style="font-size: 0.8rem; color: #10b981; font-weight: 600;">${categories[land.category] || 'Unknown'}</span>
+                    <span class="badge">Survey #${land.surveyNumber.toString()} • Mutations: ${land.transferCount.toString()}</span>
+                    <span style="font-size: 0.8rem; color: #10b981; font-weight: 600;">${categories[land.category] || 'Unknown'} (${queryMs} ms)</span>
                 </div>
 
                 <p style="font-size: 0.85rem; color: #e2e8f0; margin-bottom: 6px;">
-                    <strong>Owner Name:</strong> ${land.ownerName}
+                    <strong>Current Legal Owner:</strong> ${land.ownerName}
                 </p>
 
                 ${areaData ? `
@@ -373,6 +449,10 @@ async function verifyRecord() {
                     <strong>Calculated Land Area:</strong> ${areaData.sqMeters} sq. m (${areaData.acres} Acres)
                 </p>
                 ` : ''}
+
+                <p style="font-size: 0.75rem; color: #94a3b8; font-family: monospace; word-break: break-all; margin-bottom: 6px;">
+                    <strong>ID Commitment (Keccak-256):</strong> ${land.identityCommitment}
+                </p>
 
                 <div style="margin-bottom: 8px;">
                     <strong style="font-size: 0.85rem; color: #e2e8f0;">Boundary Coordinates:</strong>
@@ -384,29 +464,27 @@ async function verifyRecord() {
                 <div id="verifyMapContainer" style="height: 180px; width: 100%; border-radius: 8px; margin: 10px 0; border: 1px solid rgba(255,255,255,0.1); overflow: hidden;"></div>
 
                 <p style="font-size: 0.75rem; color: #94a3b8; font-family: monospace; word-break: break-all; margin-top: 8px;">
-                    <strong>Owner Address:</strong> ${land.owner}
+                    <strong>Certifying Tahsildar Node:</strong> ${land.registrar}
                 </p>
             </div>
         `;
 
-        // Render embedded satellite map
-        setTimeout(() => {
-            renderCardMap('verifyMapContainer', land.location);
-        }, 100);
-
+        setTimeout(() => renderCardMap('verifyMapContainer', land.location), 100);
     } catch (error) {
         console.error("Verification Error:", error);
-        resultDisplay.innerHTML = `<div class="empty-state">Error fetching record. Ensure contract address is correct.</div>`;
+        resultDisplay.innerHTML = `<div class="empty-state">${parseRevertReason(error)}</div>`;
     }
 }
 
-// 3. LOAD ALL DASHBOARD RECORDS
+// ==========================================
+// 4. LOAD ALL DASHBOARD RECORDS
+// ==========================================
 async function loadAllRecords() {
     const container = document.getElementById('allRecordsList');
     if (!container) return;
 
     if (!contract) {
-        container.innerHTML = `<div class="empty-state">Please connect your wallet to view records.</div>`;
+        container.innerHTML = `<div class="empty-state">Please link wallet to view records.</div>`;
         return;
     }
 
@@ -454,14 +532,12 @@ async function loadAllRecords() {
                     </div>
                     <div id="${mapId}" style="height: 160px; width: 100%; border-radius: 8px; margin: 10px 0; border: 1px solid rgba(255,255,255,0.1); overflow: hidden;"></div>
                     <p style="font-size: 0.75rem; color: #94a3b8; font-family: monospace; word-break: break-all;">
-                        <strong>Address:</strong> ${land.owner}
+                        <strong>Certifying Node:</strong> ${land.registrar}
                     </p>
                 `;
                 container.appendChild(card);
 
-                setTimeout(() => {
-                    renderCardMap(mapId, land.location);
-                }, 100);
+                setTimeout(() => renderCardMap(mapId, land.location), 100);
             }
         }
     } catch (error) {

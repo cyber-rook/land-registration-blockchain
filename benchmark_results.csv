@@ -1,0 +1,9 @@
+Operation,SurveyNumber,Vertices,GasUsed,LatencyMs,Status
+registerLand,5000,3,259661,8.46,Success
+registerLand,5001,4,265475,25.80,Success
+registerLand,5002,6,288618,19.85,Success
+registerLand,5003,8,311760,11.96,Success
+registerLand,5004,12,380707,11.30,Success
+transferOwnership,5000,3,66913,14.49,Success
+getLand_avg50,5000,3,0,2.696,Success
+unauthorizedWriteAttempt,9999,3,0,0,Blocked_By_onlyRegistrar

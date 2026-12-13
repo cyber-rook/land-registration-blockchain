@@ -1,25 +1,35 @@
+const hre = require("hardhat");
+const fs = require("fs");
+const path = require("path");
+
 async function main() {
-  const [deployer] = await ethers.getSigners();
-  console.log("Deploying contracts with the account:", deployer.address);
+    const signers = await hre.ethers.getSigners();
+    const tahsildarAccount2 = signers[2]; // 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC
 
-  // Send a dummy transaction to increment the nonce of the deployer
-  const tx = await deployer.sendTransaction({
-    to: deployer.address,
-    value: 0
-  });
-  await tx.wait(); // This changes the next contract address!
+    console.log("Deploying LandRegistry with Tahsildar Account #2:", tahsildarAccount2.address);
 
-  // Now deploy your contract
-  const LandRegistry = await ethers.getContractFactory("LandRegistry");
-  const landRegistry = await LandRegistry.deploy();
-  await landRegistry.waitForDeployment(); // or .deployed() depending on your ethers version
+    const LandRegistry = await hre.ethers.getContractFactory("LandRegistry", tahsildarAccount2);
+    const landRegistry = await LandRegistry.deploy();
+    await landRegistry.waitForDeployment();
 
-  console.log("LandRegistry deployed to:", await landRegistry.getAddress());
+    const deployedAddress = await landRegistry.getAddress();
+    console.log("LandRegistry deployed to:", deployedAddress);
+    console.log("Authorized Tahsildar:", tahsildarAccount2.address);
+
+    // Automatically sync contractAddress into frontend/app.js
+    const appJsPath = path.join(__dirname, "..", "frontend", "app.js");
+    if (fs.existsSync(appJsPath)) {
+        let appJsContent = fs.readFileSync(appJsPath, "utf8");
+        const updatedContent = appJsContent.replace(
+            /let contractAddress\s*=\s*["']0x[a-fA-F0-9]{40}["'];/,
+            `let contractAddress = "${deployedAddress}";`
+        );
+        fs.writeFileSync(appJsPath, updatedContent, "utf8");
+        console.log("Synced contractAddress into frontend/app.js");
+    }
 }
 
-main()
-  .then(() => process.exit(0))
-  .catch((error) => {
+main().catch((error) => {
     console.error(error);
-    process.exit(1);
-  });
+    process.exitCode = 1;
+});

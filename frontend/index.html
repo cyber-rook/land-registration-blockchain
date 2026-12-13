@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TerraChain | Web3 Land Registry</title>
+    <title>TerraChain | Registrar-Mediated Web3 Land Registry</title>
     <link rel="stylesheet" href="style.css">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
@@ -18,6 +18,7 @@
             
             <nav class="nav-menu">
                 <button onclick="showSection('register')" class="nav-item active" id="btn-register">➕ Register Asset</button>
+                <button onclick="showSection('transfer')" class="nav-item" id="btn-transfer">🔄 Mutation / Transfer</button>
                 <button onclick="showSection('search')" class="nav-item" id="btn-search">🔍 Verify Records</button>
                 <button onclick="showSection('gallery')" class="nav-item" id="btn-gallery">📂 All Records</button>
             </nav>
@@ -27,7 +28,7 @@
                     <div class="pulse-dot"></div>
                     <span id="accountDisplay">Disconnected</span>
                 </div>
-                <button id="connectBtn" class="connect-btn" onclick="connectWallet()">Link Wallet</button>
+                <button id="connectBtn" class="connect-btn" onclick="connectWallet()">Link Official Node</button>
             </div>
         </aside>
 
@@ -40,14 +41,15 @@
 
             <header class="top-bar">
                 <h2 id="sectionTitle">Land Registration</h2>
-                <div class="badge">Network: Hardhat Local</div>
+                <div class="badge">Tahsildar Official Node • Hardhat Local</div>
             </header>
 
             <div class="container">
+                <!-- REGISTER SECTION -->
                 <section id="registerSection" class="glass-card">
                     <div class="card-header">
-                        <h3>Secure Asset Entry</h3>
-                        <p>Immutable blockchain-based land logging</p>
+                        <h3>Secure Asset Entry (Official Portal)</h3>
+                        <p>Privacy-preserving land logging via salted Keccak-256 ID commitment</p>
                     </div>
                     <div class="input-stack">
                         <div class="field">
@@ -55,12 +57,12 @@
                             <input type="number" id="landId" placeholder="e.g. 4052">
                         </div>
                         <div class="field">
-                            <label>Owner Name</label>
-                            <input type="text" id="ownerName" placeholder="Enter Full Name">
+                            <label>Citizen / Owner Full Name</label>
+                            <input type="text" id="ownerName" placeholder="Enter Citizen Full Name">
                         </div>
                         <div class="field">
-                            <label>Aadhar Number</label>
-                            <input type="text" id="aadharNum" placeholder="12-Digit UID">
+                            <label>Citizen Government UID (Hashed Locally — Never Stored Raw)</label>
+                            <input type="password" id="aadharNum" placeholder="12-Digit UID">
                         </div>
                         
                         <div class="field">
@@ -76,7 +78,7 @@
                         <div class="field">
                             <label>Delineate Boundaries (Click map corners to draw layout)</label>
                             <div class="search-row" style="display: flex; gap: 8px; margin-bottom: 10px;">
-                                <input type="text" id="mapSearchInput" placeholder="Enter street, city, or area (e.g., Gandhipuram, Coimbatore)..." style="flex: 1; margin-bottom: 0;">
+                                <input type="text" id="mapSearchInput" placeholder="Enter street, city, or taluk..." style="flex: 1; margin-bottom: 0;">
                                 <button type="button" class="action-btn" style="background: #10b981; width: auto; padding: 0 16px;" onclick="searchMapLocation()">Go</button>
                             </div>
 
@@ -86,16 +88,43 @@
 
                         <div class="field">
                             <label>Geographic Location / Boundary Coordinates</label>
-                            <input type="text" id="location" placeholder="Coordinates will generate here automatically when you tap the map...">
+                            <input type="text" id="location" placeholder="Coordinates generate automatically when you tap the map...">
                         </div>
-                        <button class="action-btn" id="confirmTxBtn" onclick="registerLand()">Confirm Transaction</button>
+                        <button class="action-btn" id="confirmTxBtn" onclick="registerLand()">Certify & Record on Ledger</button>
                     </div>
+
+                    <div id="benchmarkLog" style="margin-top: 16px; padding: 12px; border-radius: 8px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); font-family: monospace; font-size: 0.78rem; color: #a7f3d0; display: none;"></div>
                 </section>
 
+                <!-- TRANSFER OWNERSHIP SECTION (TAHSILDAR MEDIATED - NO CITIZEN WALLET NEEDED) -->
+                <section id="transferSection" class="glass-card hidden">
+                    <div class="card-header">
+                        <h3>Patta Mutation / Ownership Transfer</h3>
+                        <p>Executed by authorized Tahsildar node after physical/biometric KYC verification</p>
+                    </div>
+                    <div class="input-stack">
+                        <div class="field">
+                            <label>Survey Number</label>
+                            <input type="number" id="transferSurveyId" placeholder="e.g. 4052">
+                        </div>
+                        <div class="field">
+                            <label>New Owner Full Name</label>
+                            <input type="text" id="newOwnerName" placeholder="Enter Buyer Full Name">
+                        </div>
+                        <div class="field">
+                            <label>New Owner Government UID (Salted & Hashed Locally)</label>
+                            <input type="password" id="newOwnerUid" placeholder="12-Digit UID">
+                        </div>
+                        <button class="action-btn" onclick="transferOwnership()">Certify Ownership Mutation</button>
+                    </div>
+                    <div id="transferBenchmarkLog" style="margin-top: 16px; padding: 12px; border-radius: 8px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); font-family: monospace; font-size: 0.78rem; color: #a7f3d0; display: none;"></div>
+                </section>
+
+                <!-- VERIFY RECORDS SECTION -->
                 <section id="searchSection" class="glass-card hidden">
                     <div class="card-header">
-                        <h3>Ownership Verification</h3>
-                        <p>Query the decentralized ledger</p>
+                        <h3>Public Ownership Verification</h3>
+                        <p>Query immutable land records & boundary polygons</p>
                     </div>
                     
                     <div class="search-box" style="display: flex; gap: 10px;">
@@ -111,21 +140,17 @@
 
                         <button class="action-btn" style="width: auto; padding: 0 20px;" onclick="fetchLand()">Query Record</button>
                     </div>
-                    
-                    <div id="mapViewportContainer" class="hidden" style="margin-top: 20px;">
-                        <h4 style="color: #a855f7; margin-bottom: 10px; font-size: 0.9rem;">Satellite Area Plot</h4>
-                        <div id="verifyMap" style="height: 320px; width: 100%; border-radius: 8px; border: 1px solid #30363d; background: #0d1117;"></div>
-                    </div>
 
                     <div id="verifyResult" class="result-display">
                         <div class="empty-state">Enter a Survey Number to view legal data.</div>
                     </div>
                 </section>
 
+                <!-- GALLERY SECTION -->
                 <section id="gallerySection" class="glass-card hidden" style="max-width: 850px;">
                     <div class="card-header">
                         <h3>Registry Dashboard</h3>
-                        <p>Real-time view of all registered lands</p>
+                        <p>Real-time view of all certified lands</p>
                     </div>
                     <div id="allRecordsList" class="card-grid"></div>
                 </section>
